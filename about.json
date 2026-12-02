@@ -1,0 +1,9 @@
+{
+  "name": "wiblio-composer-improvements",
+  "component": true,
+  "authors": "enstef",
+  "theme_version": "1.0.0",
+  "tests": {
+    "requiredPlugins": ["chat"]
+  }
+}
