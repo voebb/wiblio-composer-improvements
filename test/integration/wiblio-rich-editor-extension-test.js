@@ -25,4 +25,27 @@ module("Integration | Lib | wiblio-rich-editor-extension", function (hooks) {
     assert.dom(".ProseMirror").hasText("→", "the editor displays the arrow");
     assert.strictEqual(editor.value, "→", "the editor stores the arrow");
   });
+
+  test("leaves the shortcut unchanged in a rich-text code block", async function (assert) {
+    const [editor] = await setupRichEditor(assert, "```\n--\n```");
+    const { view } = editor;
+    const endOfCodeBlock = view.state.doc.firstChild.nodeSize - 1;
+    const cursor = view.state.selection.constructor.create(
+      view.state.doc,
+      endOfCodeBlock
+    );
+    view.dispatch(view.state.tr.setSelection(cursor));
+
+    const { from, to } = view.state.selection;
+    const handled = view.someProp("handleTextInput", (handler) =>
+      handler(view, from, to, ">")
+    );
+    if (!handled) {
+      view.dispatch(view.state.tr.insertText(">", from, to));
+    }
+    await settled();
+
+    assert.strictEqual(handled, undefined, "the input rule leaves code alone");
+    assert.dom(".ProseMirror pre code").hasText("-->");
+  });
 });

@@ -14,10 +14,11 @@ import pretender, {
 } from "discourse/tests/helpers/create-pretender";
 import { acceptance } from "discourse/tests/helpers/qunit-helpers";
 
-async function typeArrowShortcut(selector, prefix) {
-  await fillIn(selector, `${prefix}--`);
+async function typeArrowShortcut(selector, prefix, suffix = "") {
+  await fillIn(selector, `${prefix}--${suffix}`);
   const input = find(selector);
-  input.setRangeText(">", input.selectionStart, input.selectionEnd, "end");
+  const insertionPoint = prefix.length + 2;
+  input.setRangeText(">", insertionPoint, insertionPoint, "end");
   input.dispatchEvent(
     new InputEvent("input", {
       bubbles: true,
@@ -110,6 +111,157 @@ acceptance("Wiblio composer improvements | Arrow shortcut", function (needs) {
     assert
       .dom(input)
       .hasValue("`code -->", "inline code keeps the literal shortcut");
+  });
+
+  test("leaves multiline inline code unchanged while editing it", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prefix = "A span with `first line\ncode ";
+    for (const suffix of ["`", "\nlast line`"]) {
+      const input = await typeArrowShortcut(".d-editor-input", prefix, suffix);
+      assert.dom(input).hasValue(`${prefix}-->${suffix}`);
+    }
+  });
+
+  test("does not mistake a tilde line containing the shortcut for a closing fence", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prefix = "> ~~~\n> code\n> ~~~ ";
+    const input = await typeArrowShortcut(".d-editor-input", prefix);
+    assert.dom(input).hasValue(`${prefix}-->`);
+  });
+
+  test("replaces the shortcut in an indented continuation of normal prose", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prefix = "Direction\n    continues ";
+    const input = await typeArrowShortcut(".d-editor-input", prefix);
+    assert.dom(input).hasValue(`${prefix}→`);
+  });
+
+  test("distinguishes an indented list paragraph from code in that list item", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prose = "- Item\n\n    Direction ";
+    const code = "- Item\n\n      const arrow = ";
+    const input = await typeArrowShortcut(".d-editor-input", prose);
+    assert.dom(input).hasValue(`${prose}→`);
+
+    await typeArrowShortcut(".d-editor-input", code);
+    assert.dom(input).hasValue(`${code}-->`);
+  });
+
+  test("uses tab stops and empty item padding for list indentation", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    for (const [prefix, shortcut] of [
+      ["-\tItem\n\n    Direction ", "→"],
+      ["1.\tItem\n\n    Direction ", "→"],
+      ["-\tItem\n\n        const arrow = ", "-->"],
+      ["> -\tItem\n>\n>     Direction ", "→"],
+      ["> -\tItem\n>\n>       const arrow = ", "-->"],
+      ["-\t\n    Direction ", "→"],
+      ["-\t\n      const arrow = ", "-->"],
+      ["-\t\n\n    const arrow = ", "-->"],
+    ]) {
+      const input = await typeArrowShortcut(".d-editor-input", prefix);
+      assert.dom(input).hasValue(`${prefix}${shortcut}`);
+    }
+  });
+
+  test("a backslash inside inline code does not escape its closing delimiter", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prose = "A `span with a literal backslash \\` and plain ";
+    const input = await typeArrowShortcut(".d-editor-input", prose);
+    assert.dom(input).hasValue(`${prose}→`);
+
+    const code = "A `span with a literal backslash \\ and code ";
+    await typeArrowShortcut(".d-editor-input", code, "`");
+    assert.dom(input).hasValue(code + "-->`");
+  });
+
+  test("leaves the shortcut unchanged in a fenced Markdown code block", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prefix = "```js\nconst direction = ";
+    const input = await typeArrowShortcut(".d-editor-input", prefix);
+
+    assert.dom(input).hasValue(`${prefix}-->`);
+  });
+
+  test("leaves the shortcut unchanged in a fenced Markdown code block inside a quote", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const prefix = "> ```js\n> const direction = ";
+    const input = await typeArrowShortcut(".d-editor-input", prefix);
+
+    assert.dom(input).hasValue(`${prefix}-->`);
+    assert.strictEqual(
+      this.owner.lookup("service:composer").model.reply,
+      `${prefix}-->`
+    );
+  });
+
+  test("leaves indented code in Markdown quotes unchanged", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    for (const prefix of [
+      ">     const arrow = '",
+      "> >     const arrow = '",
+      "> Explanation\n>\n>     const arrow = '",
+      "> ---\n>     const arrow = '",
+      "> * * *\n>     const arrow = '",
+      "> Heading\n> ---\n>     const arrow = '",
+      "> Heading\n> ===\n>     const arrow = '",
+      ">\t\tconst arrow = '",
+      "> \t  const arrow = '",
+    ]) {
+      const input = await typeArrowShortcut(".d-editor-input", prefix);
+
+      assert.dom(input).hasValue(`${prefix}-->`);
+      assert.strictEqual(
+        this.owner.lookup("service:composer").model.reply,
+        `${prefix}-->`
+      );
+    }
+  });
+
+  test("replaces the shortcut in quoted prose", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    for (const prefix of [
+      ">    Direction ",
+      "> \tDirection ",
+      "> Directions\n>     continued ",
+    ]) {
+      const input = await typeArrowShortcut(".d-editor-input", prefix);
+
+      assert.dom(input).hasValue(`${prefix}→`);
+    }
+  });
+
+  test("replaces the shortcut after a quoted code block ends", async function (assert) {
+    await visit("/latest");
+    await click("#create-topic");
+
+    const closedFence = "> > ~~~js\n> > code\n> > ~~~\n> > Direction ";
+    const input = await typeArrowShortcut(".d-editor-input", closedFence);
+    assert.dom(input).hasValue(`${closedFence}→`);
+
+    const endedQuote = "> > ~~~js\n> > code\n> Direction ";
+    await typeArrowShortcut(".d-editor-input", endedQuote);
+    assert.dom(input).hasValue(`${endedQuote}→`);
   });
 
   test("leaves pasted shortcuts unchanged", async function (assert) {
