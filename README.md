@@ -1,8 +1,7 @@
-# Wiblio composer improvements
+# Wiblio Composer Improvements
 
 A standalone Discourse theme component for small Wiblio composer enhancements.
-It works with Foundation and Wiblio; neither Wiblio nor `zlb-community` is a
-runtime dependency.
+It works with Foundation and the Wiblio theme, with or without the Wiblio Community plugin.
 
 The first enhancement turns a typed `-->` into `→` as soon as the final `>` is
 entered. It stores the arrow in topic and private-message titles, topic bodies,
